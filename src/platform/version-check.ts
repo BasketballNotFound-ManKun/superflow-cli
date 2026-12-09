@@ -9,6 +9,7 @@ const PACKAGE_NAME = "@chenmk/superflow";
 const CHECK_INTERVAL_MS = 1000 * 60 * 60 * 24; // 一天检查一次
 const FAILURE_INTERVAL_MS = 1000 * 60 * 5;
 const QUERY_TIMEOUT_MS = 1500;
+const STALE_LOCK_MS = QUERY_TIMEOUT_MS * 4;
 const SCHEMA = "superflow.version-check.v1";
 const MAX_FILE_BYTES = 64 * 1024;
 
@@ -206,33 +207,25 @@ function writeRecord(file: string, record: CheckRecord): void {
 
 function acquireQueryLock(directory: string): (() => void) | undefined {
   const token = randomUUID();
-  const ownerFile = path.join(directory, `${token}.json`);
+  const ownerName = `${token}.json`;
+  const ownerFile = path.join(directory, ownerName);
+  const release = () => {
+    try {
+      fs.unlinkSync(ownerFile);
+      fs.rmdirSync(directory);
+    } catch {
+      /* Lost/replaced locks belong to the next owner. */
+    }
+  };
   try {
     try {
       fs.mkdirSync(directory, { mode: 0o700 });
     } catch (error) {
       if (
         (error as NodeJS.ErrnoException).code !== "EEXIST" ||
-        !fs.lstatSync(directory).isDirectory()
+        !reclaimLockDirectory(directory)
       )
         return;
-      const entries = fs.readdirSync(directory);
-      if (entries.length !== 1 || !/^[\w-]+\.json$/.test(entries[0])) return;
-      const previousFile = path.join(directory, entries[0]);
-      if (!fs.lstatSync(previousFile).isFile()) return;
-      const previous = JSON.parse(smallFile(previousFile) || "null");
-      if (
-        previous?.schemaVersion !== SCHEMA ||
-        `${previous.token}.json` !== entries[0] ||
-        !Number.isSafeInteger(previous.createdAt) ||
-        Date.now() - previous.createdAt < QUERY_TIMEOUT_MS * 4
-      )
-        return;
-      // Remove the observed token only. A competing stale reader cannot delete
-      // a new owner: its distinct token keeps the replacement directory nonempty.
-      fs.unlinkSync(previousFile);
-      fs.rmdirSync(directory);
-      fs.mkdirSync(directory, { mode: 0o700 });
     }
     fs.writeFileSync(
       ownerFile,
@@ -243,17 +236,44 @@ function acquireQueryLock(directory: string): (() => void) | undefined {
       }),
       { flag: "wx", mode: 0o600 },
     );
-    return () => {
-      try {
-        fs.unlinkSync(ownerFile);
-        fs.rmdirSync(directory);
-      } catch {
-        /* Lost/replaced locks belong to the next owner. */
-      }
-    };
+    // Two CLIs can reclaim the same directory, and a stalled one can lose its
+    // token. Only an owner that finds its own token alone may run the check.
+    const entries = fs.readdirSync(directory);
+    if (entries.length !== 1 || entries[0] !== ownerName) {
+      release();
+      return;
+    }
+    return release;
   } catch {
     return;
   }
+}
+
+// Reports whether an existing lock directory can be reused by this CLI.
+function reclaimLockDirectory(directory: string): boolean {
+  if (!fs.lstatSync(directory).isDirectory()) return false;
+  const entries = fs.readdirSync(directory);
+  // A crash or a failed removal can leave the directory without its owner;
+  // a fresh one belongs to a CLI still writing its token.
+  if (entries.length === 0)
+    return Date.now() - fs.lstatSync(directory).mtimeMs >= STALE_LOCK_MS;
+  if (entries.length !== 1 || !/^[\w-]+\.json$/.test(entries[0])) return false;
+  const previousFile = path.join(directory, entries[0]);
+  if (!fs.lstatSync(previousFile).isFile()) return false;
+  const previous = JSON.parse(smallFile(previousFile) || "null");
+  if (
+    previous?.schemaVersion !== SCHEMA ||
+    `${previous.token}.json` !== entries[0] ||
+    !Number.isSafeInteger(previous.createdAt) ||
+    Date.now() - previous.createdAt < STALE_LOCK_MS
+  )
+    return false;
+  // Remove the observed token only. A competing stale reader cannot delete a
+  // new owner: its distinct token keeps the replacement directory nonempty.
+  fs.unlinkSync(previousFile);
+  fs.rmdirSync(directory);
+  fs.mkdirSync(directory, { mode: 0o700 });
+  return true;
 }
 
 export function isNewerVersion(candidate: string, current: string): boolean {

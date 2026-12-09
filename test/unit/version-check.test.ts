@@ -6,8 +6,18 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { fixtureProcessEnv } from "../helpers/fixture-process-env.js";
-import { afterEach, describe, expect, it } from "vitest";
-import { isNewerVersion } from "../../src/platform/version-check.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  checkForUpdates,
+  isNewerVersion,
+} from "../../src/platform/version-check.js";
+import { resolveNpmCommand, runNpm } from "../../src/platform/npm-runtime.js";
+
+// Child-process fixtures bind their own npm; the in-process owner check needs a stub.
+vi.mock("../../src/platform/npm-runtime.js", () => ({
+  runNpm: vi.fn(),
+  resolveNpmCommand: vi.fn(),
+}));
 
 describe("version update comparison", () => {
   it("does not report an older registry version as an update", () => {
@@ -324,6 +334,46 @@ describe("CLI optional update process ownership", () => {
     expect(fs.readFileSync(lock, "utf8")).toBe("user-owned lock");
   });
 
+  it("reclaims a stale ownerless lock directory and keeps a fresh one", () => {
+    const fixture = updateFixture();
+    fixture.run();
+    const cache = fixture.cache();
+    const record = JSON.parse(fs.readFileSync(cache, "utf8"));
+    record.checkedAt = Date.now() - 25 * 60 * 60 * 1000;
+    fs.writeFileSync(cache, JSON.stringify(record));
+    // A crash or a failed removal can leave the directory without its owner.
+    const lock = cache + ".lock";
+    fs.mkdirSync(lock);
+    fixture.run();
+    expect(fixture.calls()).toHaveLength(1);
+    expect(fs.existsSync(lock)).toBe(true);
+    const past = new Date(Date.now() - 60000);
+    fs.utimesSync(lock, past, past);
+    fixture.run();
+    expect(fixture.calls()).toHaveLength(2);
+    expect(fs.existsSync(lock)).toBe(false);
+  });
+
+  it("never duplicates a check while CLIs recover an ownerless lock", async () => {
+    const fixture = updateFixture();
+    fixture.run();
+    const cache = fixture.cache();
+    const record = JSON.parse(fs.readFileSync(cache, "utf8"));
+    record.checkedAt = Date.now() - 25 * 60 * 60 * 1000;
+    fs.writeFileSync(cache, JSON.stringify(record));
+    const lock = cache + ".lock";
+    fs.mkdirSync(lock);
+    const past = new Date(Date.now() - 60000);
+    fs.utimesSync(lock, past, past);
+    await Promise.all(
+      Array.from({ length: 6 }, () =>
+        fixture.runAsync({ UPDATE_DELAY: "500" }),
+      ),
+    );
+    expect(fixture.calls().length).toBeLessThanOrEqual(2);
+    expect(fs.existsSync(lock)).toBe(false);
+  });
+
   it("merges concurrent recovery of an abandoned lock", async () => {
     const fixture = updateFixture();
     fixture.run();
@@ -420,5 +470,54 @@ describe("CLI optional update process ownership", () => {
       ),
     );
     expect(fixture.calls()).toHaveLength(1);
+  });
+});
+
+describe("update check lock ownership", () => {
+  it("yields when another CLI replaced its token before the owner looked", async () => {
+    const root = fs.mkdtempSync(
+      path.join(os.tmpdir(), "superflow-update-owner-"),
+    );
+    temporaryRoots.push(root);
+    const entry = path.join(root, "npm-cli.cjs");
+    const write = fs.writeFileSync;
+    write(entry, "// fixture npm entry\n");
+    vi.mocked(resolveNpmCommand).mockReturnValue({
+      executable: process.execPath,
+      args: [entry],
+    });
+    vi.stubEnv("XDG_STATE_HOME", root);
+    vi.stubEnv("NO_UPDATE_NOTIFIER", "");
+    vi.stubEnv("CI", "");
+    vi.useFakeTimers();
+    let replaced = false;
+    const spy = vi
+      .spyOn(fs, "writeFileSync")
+      .mockImplementation((file, data, options) => {
+        write(file, data, options);
+        const name = String(file);
+        // This CLI stalls after writing its token; a later CLI reclaims it as abandoned.
+        if (replaced || !name.includes(".json.lock")) return;
+        replaced = true;
+        vi.setSystemTime(Date.now() + 7000);
+        fs.unlinkSync(name);
+        write(
+          path.join(path.dirname(name), "later-owner.json"),
+          JSON.stringify({
+            schemaVersion: "superflow.version-check.v1",
+            token: "later-owner",
+            createdAt: Date.now(),
+          }),
+        );
+      });
+    try {
+      await checkForUpdates("0.0.1");
+    } finally {
+      spy.mockRestore();
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
+    expect(replaced).toBe(true);
+    expect(runNpm).not.toHaveBeenCalled();
   });
 });
