@@ -401,6 +401,7 @@ describe("原生 Hook 会话循环观察", () => {
       env: {
         ...process.env, PATH: `${path.dirname(shim)}:${process.env.PATH}`,
         SUPERFLOW_TEST_REAL_GIT: git,
+        SUPERFLOW_LANG: "zh",
       },
       input: JSON.stringify({
         session_id: "a", cwd: root, hook_event_name: "PostToolUse", tool_name: "Edit",
