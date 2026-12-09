@@ -124,6 +124,16 @@ export function planChangedVerification(
   }
   if (isFull)
     add(
+      "build",
+      ["run", "build"],
+      text(
+        language,
+        "先构建交付产物；守卫与回放测试依赖已构建的规范模块。",
+        "Build deliverables first; guard and replay tests rely on built canonical modules.",
+      ),
+    );
+  if (isFull)
+    add(
       "test:full",
       [
         "test",
@@ -150,12 +160,7 @@ export function planChangedVerification(
         "Run changed tests and explicitly mapped tests.",
       ),
     );
-  if (isFull) {
-    add(
-      "build",
-      ["run", "build"],
-      text(language, "构建实际交付产物。", "Build deliverable artifacts."),
-    );
+  if (isFull)
     add(
       "package-smoke",
       ["run", "test:package", "--", "--build-snapshot", BUILD_REPORT],
@@ -165,7 +170,6 @@ export function planChangedVerification(
         "Pack and install into an isolated consumer.",
       ),
     );
-  }
   return {
     files,
     full: isFull,

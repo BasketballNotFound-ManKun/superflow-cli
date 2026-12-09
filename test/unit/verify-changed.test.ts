@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 describe("changed verification", () => {
-  it("full delivery covers build and real package smoke after exactly one test run", () => {
+  it("full delivery builds before tests and covers real package smoke", () => {
     const plan = planChangedVerification([], { full: true });
     expect(plan.checks.map((check) => check.id)).toEqual([
       "design",
@@ -32,8 +32,8 @@ describe("changed verification", () => {
       "typecheck",
       "lint",
       "skill-audit",
-      "test:full",
       "build",
+      "test:full",
       "package-smoke",
     ]);
     expect(
