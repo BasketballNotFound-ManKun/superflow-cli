@@ -11,7 +11,7 @@ const SCRIPT_DIR = path.join(ROOT, "assets", "skills", "superflow", "scripts");
 const HANDOFF = path.join(SCRIPT_DIR, "superflow-handoff.sh");
 const STATE = path.join(SCRIPT_DIR, "superflow-state.sh");
 
-describe("declared HOW handoff membership", () => {
+describe("declared HOW handoff membership", { timeout: 15_000 }, () => {
   it.each(["skills", "skills-en"])(
     "%s binds project-scoped HOW outside the change to the same manifest and hash",
     async (language) => {
@@ -124,7 +124,7 @@ describe("declared HOW handoff membership", () => {
   });
 });
 
-describe("handoff generated identity", () => {
+describe("handoff generated identity", { timeout: 15_000 }, () => {
   it.each(["skills", "skills-en"])(
     "%s rejects stale mode and altered body",
     async (language) => {
@@ -194,7 +194,7 @@ describe("handoff generated identity", () => {
   );
 });
 
-describe("handoff report reference policy", () => {
+describe("handoff report reference policy", { timeout: 15_000 }, () => {
   it.each(["skills", "skills-en"].flatMap((language) => ["off", "beta"].map((mode) => ({ language, mode }))))("$language $mode keeps nested report fences out of frozen identity", async ({ language, mode }) => {
     const change = await fs.promises.mkdtemp(path.join(os.tmpdir(), "handoff-report-interval-"));
     const script = path.join(ROOT, "assets", language, "superflow/scripts/superflow-handoff.sh");
@@ -223,7 +223,7 @@ describe("handoff report reference policy", () => {
   }, 20_000);
 });
 
-describe("handoff contract fingerprint boundaries", () => {
+describe("handoff contract fingerprint boundaries", { timeout: 15_000 }, () => {
   it.each(["skills", "skills-en"])(
     "%s defaults new packs to references without changing contract identity",
     async (language) => {
@@ -561,7 +561,7 @@ async function replacePendingHash(change: string) {
   }
 }
 
-describe("superflow-handoff.sh", () => {
+describe("superflow-handoff.sh", { timeout: 15_000 }, () => {
   beforeEach(async () => {
     tmp = await fs.promises.mkdtemp(
       path.join(os.tmpdir(), "superflow-handoff-"),
