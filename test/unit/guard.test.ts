@@ -446,9 +446,10 @@ async function prepareDatabaseChange(
   return change;
 }
 
-// Real state/handoff/Bash/Python integration: macOS CI passes reach 4.9s.
+// Real state/handoff/Bash/Python integration: macOS CI passes reach 4.9s and
+// the busiest 2-worker matrix (macos + node 24) exceeded 15s under load.
 // Keep a local integration budget; unit defaults and CI job limits stay strict.
-describe("superflow-guard.sh", { timeout: 15_000 }, () => {
+describe("superflow-guard.sh", { timeout: 30_000 }, () => {
   beforeEach(async () => {
     tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), "superflow-guard-"));
   });
