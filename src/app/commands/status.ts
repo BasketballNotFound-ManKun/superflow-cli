@@ -303,10 +303,11 @@ export function readTasks(tasksPath: string, language: Language): TaskProgress {
   const byId = new Map<string, (typeof entries)[number]>();
   for (const entry of entries) {
     if (!TASK_ID.test(entry.id)) {
+      const location = `${path.basename(tasksPath)}:${entry.line}`;
       issues.push(
         language === "en"
-          ? "Task graph requires an ID as the first token (T-01, P01 or 1.1)"
-          : "任务图需以编号为首个字段（T-01、P01 或 1.1）",
+          ? `${location} requires an ID as the first token (T-01, P01 or 1.1); found "${entry.id}"`
+          : `${location} 需以编号为首个字段（T-01、P01 或 1.1），实际为 "${entry.id}"`,
       );
     } else if (byId.has(entry.id)) {
       issues.push(

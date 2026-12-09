@@ -251,6 +251,32 @@ it("does not normalize punctuation or dependency case into a different task iden
   }
 });
 
+it.each(["[local_required] P00 Extend consumers", "**T-02** Extend consumers"])(
+  "locates a task whose ID is not the first token: %s",
+  (title) => {
+    const dir = fixture();
+    const file = path.join(dir, "tasks.md");
+    fs.writeFileSync(
+      file,
+      [
+        "- [ ] T-01 Save a loaded document",
+        "  - Blocked by: none",
+        `- [ ] ${title}`,
+        "  - Blocked by: T-01",
+        "",
+      ].join("\n"),
+    );
+    const firstToken = title.split(/\s+/)[0];
+    for (const language of ["en", "zh"] as const) {
+      const result = readTasks(file, language);
+      expect(result.frontier).toEqual([]);
+      expect(result.issues.length).toBe(1);
+      expect(result.issues[0]).toContain("tasks.md:3");
+      expect(result.issues[0]).toContain(firstToken);
+    }
+  },
+);
+
 it("derives current context files from the shared manifest, including specs and declared project design", () => {
   const dir = fixture();
   const project = fs.realpathSync(

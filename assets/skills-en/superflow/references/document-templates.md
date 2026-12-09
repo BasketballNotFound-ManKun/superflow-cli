@@ -88,6 +88,9 @@ not create domain obligations or reduce applicable mandatory verification gates.
 Slice independently verifiable capabilities, not files or technical layers. Necessary setup
 is ready with the first capability that needs it. Delivers owns the result; Verify/Cases
 reference canonical tests without copying commands or expectations. Investigate missing dependencies.
+Start each task title with its ID as the first token (T-01, P01 or 1.1), without a tag,
+bold marker or attached punctuation. Blocked by references only these IDs; task navigation
+and coverage tracing share this identity.
 
 ```markdown
 - [ ] 1.1 Deliver the smallest runnable path and applicable signals
