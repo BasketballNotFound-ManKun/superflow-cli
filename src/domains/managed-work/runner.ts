@@ -1391,6 +1391,16 @@ function appendSupervisionCheckpoint(
 }
 
 function acceptsExecutorCallback(state: ManagedRunState): boolean {
+  // 迟到的遥测/进度回调可能在运行目录被清理后到达，缺文件视为无可接受的回调。
+  if (
+    !existsSync(
+      path.join(
+        managedRunDir(state.projectRoot, state.taskId, state.runId),
+        "run-state.json",
+      ),
+    )
+  )
+    return false;
   const persisted = loadManagedRun(
     state.projectRoot,
     state.taskId,
