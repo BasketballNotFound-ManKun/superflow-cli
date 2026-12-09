@@ -730,3 +730,35 @@ failures, exact ID case/punctuation/dependencies, isolated offline process query
 changes, failure backoff, concurrency and disabled zero side effects. Unknown inventories never
 silently degrade. Roll back caching if incorrect cross-install reuse or extra query/configuration
 work outweighs benefit; do not add another updater.
+
+## Review follow-up closure (2026-12-09)
+
+Evidence: the independent review of the merged `codex/capability-delivery-loop` branch left three
+medium findings. `superflow implement <change> --instructions` threw an unhandled ENOENT stack
+when a change lacked `.sdd/state.yaml` or its directory did not exist. A version-check lock
+directory left without its owner file by an interrupted process or a failed removal made every
+later CLI skip the check silently. The task graph required an ID as the first token, but its
+diagnostic named no location and the Tasks format did not state the rule. Owners are the
+read-only navigation entry, the existing version-check throttle, the task-graph diagnostic,
+and the bilingual Tasks format mirrors that carry the canonical text; no Skill routing,
+Hook, managed state or installation surface changes.
+
+Baseline: full verification passed at `aa660bf`. The assumption is that both read failures
+and the lock leftover are deterministic facts handled inside the existing owners, with
+unchanged normal paths and no added queries, files or state. Navigation now returns blocked
+with a single issue for a change without state and skips the source inventory; a missing or
+non-directory change raises a clear bilingual error. An ownerless lock directory keeps the
+existing stale threshold: a fresh one belongs to a CLI still acquiring and is preserved; a
+stale one receives the owner file in place, and only an owner that finds its own token alone
+keeps the lock, while any other yields and cleans up, so the optional check never runs
+twice. The diagnostic reports `file:line` with the actual first token, and both Tasks format
+mirrors state the ID rule. Representative cases went RED first: missing state, missing or
+non-directory change, fresh and stale ownerless locks, six-process concurrent recovery, a
+stalled owner whose token was replaced, and tagged or bold legacy titles. Abandoned-lock
+recovery, unknown-lock preservation and merge cases still pass. Conclusion: the targeted
+cases pass and recovery never issued a second query; full verification results belong to
+this round's single entrypoint summary.
+
+Roll back if navigation reports a stateless change as ready, recovery removes a live owner's lock
+or duplicates a query, or the diagnostic rejects a valid ID. Revert the owning change without
+weakening gates.
