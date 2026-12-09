@@ -313,3 +313,64 @@ it("reports a source inventory failure without advertising a partial ready snaps
   expect(result.issues.join(" ")).toContain("manifest");
   expect(fs.readdirSync(path.join(dir, ".sdd"))).toEqual(["state.yaml"]);
 });
+
+it("reports a change without workflow state as blocked instead of throwing", () => {
+  const dir = fixture();
+  fs.unlinkSync(path.join(dir, ".sdd/state.yaml"));
+  for (const language of ["en", "zh"] as const) {
+    const result = implementationInstructions(dir, language);
+    expect(result.phase).toBe("unknown");
+    expect(result.state).toBe("blocked");
+    expect(result.frontier).toEqual([]);
+    expect(result.contextFiles).toEqual([]);
+    expect(result.issues).toHaveLength(1);
+    expect(result.issues[0]).toContain(".sdd/state.yaml");
+  }
+  const cli = spawnSync(
+    process.execPath,
+    [
+      path.resolve("node_modules/tsx/dist/cli.mjs"),
+      path.resolve("src/app/cli.ts"),
+      "implement",
+      dir,
+      "--instructions",
+      "--json",
+    ],
+    { env: { ...process.env, NO_UPDATE_NOTIFIER: "1" }, encoding: "utf8" },
+  );
+  expect(cli.status, cli.stderr).toBe(0);
+  expect(JSON.parse(cli.stdout).state).toBe("blocked");
+  expect(fs.readdirSync(path.join(dir, ".sdd"))).toEqual([]);
+});
+
+it("names a missing or non-directory change instead of failing inside the path lookup", () => {
+  const missing = path.join(os.tmpdir(), "superflow-absent-change");
+  expect(fs.existsSync(missing)).toBe(false);
+  const file = path.join(fixture(), "notes.md");
+  fs.writeFileSync(file, "not a change\n");
+  for (const target of [missing, file]) {
+    expect(() => implementationInstructions(target, "en")).toThrow(
+      /needs an existing change directory/,
+    );
+    expect(() => implementationInstructions(target, "zh")).toThrow(
+      /需要已存在的变更目录/,
+    );
+  }
+  const cli = spawnSync(
+    process.execPath,
+    [
+      path.resolve("node_modules/tsx/dist/cli.mjs"),
+      path.resolve("src/app/cli.ts"),
+      "implement",
+      missing,
+      "--instructions",
+      "--json",
+    ],
+    {
+      env: { ...process.env, SUPERFLOW_LANG: "en", NO_UPDATE_NOTIFIER: "1" },
+      encoding: "utf8",
+    },
+  );
+  expect(cli.status).toBe(1);
+  expect(cli.stderr).toContain("needs an existing change directory");
+});

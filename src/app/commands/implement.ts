@@ -3,7 +3,7 @@ import {
   type SkillCheckOptions,
 } from "../../domains/skill/check.js";
 import { runCodingReady, resolveChangeDir } from "./change-guard.js";
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { readTasks, parseSimpleYaml } from "./status.js";
@@ -61,15 +61,23 @@ export function implementationInstructions(
   changeDir: string,
   language: Language,
 ) {
-  const root = realpathSync(changeDir);
-  const state = parseSimpleYaml(
-    readFileSync(path.join(root, ".sdd/state.yaml"), "utf8"),
-  );
+  const {
+    root,
+    state,
+    issue: stateIssue,
+  } = readChangeState(changeDir, language);
   const phase = state.phase ?? "unknown";
   const tasksPath = path.join(root, "tasks.md");
   const progress = readTasks(tasksPath, language);
-  const context = implementationContext(root, language);
-  const issues = [...progress.issues, ...context.issues];
+  // The source inventory depends on the state; do not report a second symptom.
+  const context = stateIssue
+    ? { files: [] as string[], issues: [] as string[] }
+    : implementationContext(root, language);
+  const issues = [
+    ...(stateIssue ? [stateIssue] : []),
+    ...progress.issues,
+    ...context.issues,
+  ];
   const frontier =
     phase === "implement" && issues.length === 0
       ? progress.tasks.filter((task) => progress.frontier.includes(task.id))
@@ -121,6 +129,42 @@ export function implementationInstructions(
         ? "Navigation only, not permission or acceptance. Check admission/resume; read the canonical task and tests. Deliver one runnable capability and its required signals before expanding. Missing dependencies or verification: inspect the frozen contract, do not invent an order. Continue through required work and independent review."
         : "仅导航，不是准入或验收结论。核准入/续跑，读取原任务与tests；先交付一块可运行能力及其必测信号，再扩展。缺依赖或验证引用先核冻结合同，不猜顺序。持续完成必需工作和独立评审。",
   };
+}
+
+// The document phase initializes the state; an unreadable state blocks navigation.
+function readChangeState(
+  changeDir: string,
+  language: Language,
+): {
+  root: string;
+  state: Record<string, string>;
+  issue: string | null;
+} {
+  if (!existsSync(changeDir) || !statSync(changeDir).isDirectory())
+    throw new Error(
+      language === "en"
+        ? `superflow implement <change> --instructions needs an existing change directory: ${changeDir}`
+        : `superflow implement <change> --instructions 需要已存在的变更目录：${changeDir}`,
+    );
+  const root = realpathSync(changeDir);
+  try {
+    return {
+      root,
+      state: parseSimpleYaml(
+        readFileSync(path.join(root, ".sdd/state.yaml"), "utf8"),
+      ),
+      issue: null,
+    };
+  } catch {
+    return {
+      root,
+      state: {},
+      issue:
+        language === "en"
+          ? "Cannot read .sdd/state.yaml; initialize the change state through the document phase before implementation."
+          : "无法读取 .sdd/state.yaml；请先经文档阶段初始化变更状态，再进入实施。",
+    };
+  }
 }
 
 function implementationContext(root: string, language: Language) {
